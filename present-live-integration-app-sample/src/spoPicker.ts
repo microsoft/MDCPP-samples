@@ -8,6 +8,7 @@ export class SpoFilePicker
     private m_win : Window | null = null;
     private m_port : MessagePort | null = null;
     private m_iframe : HTMLIFrameElement | null = null;
+    private m_allowedSpoHosts = new Set<string>();
     
 
     public constructor(callback: (detailsToken : string, spoUrl : string, itemId : string) => void)
@@ -71,6 +72,8 @@ export class SpoFilePicker
             return;
         }
         const baseUrl = `https://${resource}/`;
+        // Only accept picked items from this tenant: OneDrive (contoso-my.sharepoint.com) and team sites (contoso.sharepoint.com).
+        this.m_allowedSpoHosts = new Set([resource, resource.replace("-my.", ".")]);
 
         console.log("spo mysite: ", siteResponse)
         const authToken = await getToken({
@@ -171,7 +174,28 @@ export class SpoFilePicker
                     const ids = command.items[0].sharepointIds;
                     const spoUrl = ids.siteUrl;
                     const itemId = ids.listItemUniqueId;
-                    const spoUri = new URL(spoUrl);
+                    let spoUri: URL | null = null;
+                    try {
+                        spoUri = new URL(spoUrl);
+                    } catch {
+                        // handled below
+                    }
+                    if (!spoUri || spoUri.protocol !== "https:" || !this.m_allowedSpoHosts.has(spoUri.hostname)) {
+                        console.error(`Rejected picked item from untrusted host: ${spoUrl}`);
+                        this.m_port!.postMessage({
+                            type: "result",
+                            id: message.data.id,
+                            data: {
+                                result: "error",
+                                error: {
+                                    code: "untrustedSite",
+                                    message: "The picked item is not in this tenant",
+                                },
+                                isExpected: true,
+                            },
+                        });
+                        break;
+                    }
                     const detailsToken = await getToken(
                         {
                             resource: `https://${spoUri.hostname}/`,
