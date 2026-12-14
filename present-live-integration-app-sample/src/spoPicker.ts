@@ -106,22 +106,26 @@ export class SpoFilePicker
 
         form.submit();
 
-        window.addEventListener("message", (event) => {
+        const pickerOrigin = new URL(baseUrl).origin;
+        const onMessage = (event: MessageEvent) => {
 
-            if (event.source && event.source === this.m_win!) {
-
-                const message = event.data;
-
-                if (message.type === "initialize" && message.channelId === params.messaging.channelId) {
-                    this.m_port = event.ports[0];
-                    this.m_port.addEventListener("message", (ev:MessageEvent) => { this.messageListener(ev ); });
-                    this.m_port.start();
-                    this.m_port.postMessage({
-                        type: "activate",
-                    });
-                }
+            if (event.origin !== pickerOrigin || !event.source || event.source !== this.m_win!) {
+                return;
             }
-        });
+
+            const message = event.data;
+
+            if (message?.type === "initialize" && message.channelId === params.messaging.channelId) {
+                window.removeEventListener("message", onMessage);
+                this.m_port = event.ports[0];
+                this.m_port.addEventListener("message", (ev:MessageEvent) => { this.messageListener(ev ); });
+                this.m_port.start();
+                this.m_port.postMessage({
+                    type: "activate",
+                });
+            }
+        };
+        window.addEventListener("message", onMessage);
     }
 
     public async messageListener(message : MessageEvent) {
